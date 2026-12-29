@@ -1,0 +1,12 @@
+# Built binaries
+/dnschecker
+/dnschecker.exe
+/dnschecker.mac*
+/dnschecker.linux*
+*.zip
+
+# Runtime user history
+domain_history.txt
+
+# OS files
+.DS_Store

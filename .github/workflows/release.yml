@@ -1,0 +1,76 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Vet and Test
+        run: |
+          go vet ./...
+          go test -v -race ./...
+
+      - name: Build release binaries
+        env:
+          VERSION: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p dist
+          LDFLAGS="-s -w -X main.version=${VERSION}"
+          GOOS=darwin  GOARCH=arm64 go build -ldflags="${LDFLAGS}" -o dist/dnschecker.mac-arm64 .
+          GOOS=linux   GOARCH=amd64 go build -ldflags="${LDFLAGS}" -o dist/dnschecker.linux-x64 .
+          GOOS=windows GOARCH=amd64 go build -ldflags="${LDFLAGS}" -o dist/dnschecker.exe .
+          (cd dist && sha256sum dnschecker.mac-arm64 dnschecker.linux-x64 dnschecker.exe > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" \
+              dist/dnschecker.mac-arm64 \
+              dist/dnschecker.linux-x64 \
+              dist/dnschecker.exe \
+              dist/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "${TAG}" \
+              dist/dnschecker.mac-arm64 \
+              dist/dnschecker.linux-x64 \
+              dist/dnschecker.exe \
+              dist/SHA256SUMS.txt \
+              --title "dnschecker ${TAG}" \
+              --generate-notes
+          fi
